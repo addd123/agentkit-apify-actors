@@ -2,7 +2,7 @@
   "mcpServers": {
     "agentkit-apify-actors": {
       "type": "http",
-      "url": "https://mcp.apify.com?tools=multicoloured_molasses/site-signal-auditor,multicoloured_molasses/feed-delta-monitor,multicoloured_molasses/doc-to-rag-markdown",
+      "url": "https://mcp.apify.com?tools=multicoloured_molasses/site-signal-auditor,multicoloured_molasses/feed-delta-monitor,multicoloured_molasses/doc-to-rag-markdown,multicoloured_molasses/link-redirect-auditor",
       "headers": {
         "Authorization": "Bearer <YOUR_APIFY_TOKEN>"
       }

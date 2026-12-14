@@ -17,6 +17,7 @@ ACTOR_SLUGS: dict[str, str] = {
     "site-signal": "multicoloured_molasses~site-signal-auditor",
     "feed-delta": "multicoloured_molasses~feed-delta-monitor",
     "doc-to-rag": "multicoloured_molasses~doc-to-rag-markdown",
+    "link-audit": "multicoloured_molasses~link-redirect-auditor",
 }
 
 DEFAULT_URLS: dict[str, list[str]] = {
@@ -25,6 +26,7 @@ DEFAULT_URLS: dict[str, list[str]] = {
     "doc-to-rag": [
         "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf"
     ],
+    "link-audit": ["https://example.com"],
 }
 
 
@@ -57,6 +59,27 @@ def build_payload(args: argparse.Namespace) -> dict[str, Any]:
             "checkRobotsTxt": True,
             "includeSummary": True,
         }
+
+    if args.actor == "link-audit":
+        payload: dict[str, Any] = {
+            "urls": urls,
+            "crawlMode": args.crawl_mode,
+            "maxPages": args.max_pages,
+            "maxRedirects": 10,
+            "checkOutboundLinks": True,
+            "maxLinksPerPage": args.max_links_per_page,
+            "includeExternalLinks": True,
+            "extractStructuredData": True,
+            "redactPii": True,
+            "checkRobotsTxt": True,
+            "timeoutSeconds": 15,
+            "maxDownloadMb": 5,
+            "concurrency": 5,
+            "includeSummary": True,
+        }
+        if args.max_total_charge_usd is not None:
+            payload["maxTotalChargeUsd"] = args.max_total_charge_usd
+        return payload
 
     inline_files: list[dict[str, str]] = []
     for raw_path in args.inline_file or []:
@@ -111,7 +134,7 @@ def parse_args() -> argparse.Namespace:
         "--actor",
         required=True,
         choices=sorted(ACTOR_SLUGS.keys()),
-        help="Target Actor preset: site-signal, feed-delta, or doc-to-rag.",
+        help="Target Actor preset: site-signal, feed-delta, doc-to-rag, or link-audit.",
     )
     parser.add_argument(
         "--url",
@@ -138,6 +161,30 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=None,
         help="Override chunkMaxTokens for feed-delta or doc-to-rag.",
+    )
+    parser.add_argument(
+        "--crawl-mode",
+        choices=["url_list", "sitemap", "same_domain_bfs"],
+        default="url_list",
+        help="Crawl mode for link-audit (default: url_list).",
+    )
+    parser.add_argument(
+        "--max-pages",
+        type=int,
+        default=25,
+        help="Max pages to audit for link-audit (default: 25).",
+    )
+    parser.add_argument(
+        "--max-links-per-page",
+        type=int,
+        default=50,
+        help="Max unique outbound links checked per page for link-audit (default: 50).",
+    )
+    parser.add_argument(
+        "--max-total-charge-usd",
+        type=float,
+        default=None,
+        help="Optional USD budget cap for link-audit (e.g. 0.5).",
     )
     parser.add_argument(
         "--timeout",

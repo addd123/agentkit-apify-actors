@@ -81,8 +81,31 @@ case "${TARGET}" in
       }'
     ;;
 
+  link-audit)
+    curl --fail --silent --show-error \
+      -X POST "https://api.apify.com/v2/acts/multicoloured_molasses~link-redirect-auditor/run-sync-get-dataset-items" \
+      -H "Authorization: Bearer ${APIFY_TOKEN}" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "urls": ["https://example.com"],
+        "crawlMode": "url_list",
+        "maxPages": 25,
+        "maxRedirects": 10,
+        "checkOutboundLinks": true,
+        "maxLinksPerPage": 50,
+        "includeExternalLinks": true,
+        "extractStructuredData": true,
+        "redactPii": true,
+        "checkRobotsTxt": true,
+        "timeoutSeconds": 15,
+        "maxDownloadMb": 5,
+        "concurrency": 5,
+        "includeSummary": true
+      }'
+    ;;
+
   *)
-    echo "Usage: $0 {site-signal|feed-delta|doc-to-rag|doc-inline}" >&2
+    echo "Usage: $0 {site-signal|feed-delta|doc-to-rag|doc-inline|link-audit}" >&2
     exit 1
     ;;
 esac

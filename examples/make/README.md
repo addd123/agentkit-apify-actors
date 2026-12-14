@@ -10,7 +10,7 @@ Use any AgentKit Apify Actor inside **Make.com** scenarios using either:
 
 ## Option B Quick Setup (`HTTP -> Make a request`)
 
-For any of the three Actors:
+For any of the four Actors:
 
 - **Method:** `POST`
 - **Headers:**
@@ -112,3 +112,38 @@ For any of the three Actors:
 - **Scenario Routing Idea:**
   1. Watch **Gmail**, **Google Drive**, or **Webhook** uploads.
   2. Route on `status = "ok"` to send sanitized `markdown` (`[REDACTED_EMAIL]`, `[REDACTED_PHONE]`) to your LLM prompt or iterate `tables[]` / `chunks[]` into **Notion**, **Airtable**, or a vector store.
+
+---
+
+## 4. Broken Link, Redirect Chain, Sitemap & Schema Auditor
+
+- **Apify Store:** [link-redirect-auditor](https://apify.com/multicoloured_molasses/link-redirect-auditor)
+- **URL:**
+  ```text
+  https://api.apify.com/v2/acts/multicoloured_molasses~link-redirect-auditor/run-sync-get-dataset-items
+  ```
+- **Request Content (JSON):**
+  ```json
+  {
+    "urls": [
+      "{{1.target_url}}"
+    ],
+    "crawlMode": "url_list",
+    "maxPages": 25,
+    "maxRedirects": 10,
+    "checkOutboundLinks": true,
+    "maxLinksPerPage": 50,
+    "includeExternalLinks": true,
+    "extractStructuredData": true,
+    "redactPii": true,
+    "checkRobotsTxt": true,
+    "concurrency": 5,
+    "timeoutSeconds": 15,
+    "includeSummary": true,
+    "maxTotalChargeUsd": 0.5
+  }
+  ```
+- **Scenario Routing Idea:**
+  1. Trigger from a **Schedule** (weekly SEO sweep) or **Webhook** (post-deploy CI/CD gate), optionally switching `crawlMode` to `"sitemap"` for XML sitemaps.
+  2. Add a **Filter** after the HTTP/Apify module: `status != "ok"` OR `broken_links_count > 0` OR `has_redirect_loop = true` OR `https_downgrade = true` OR `health_score < 80`.
+  3. Send actionable alerts to **Slack** / **Email** or log failing URLs and `issues[]` into **Airtable**, **Google Sheets**, or **Jira**.

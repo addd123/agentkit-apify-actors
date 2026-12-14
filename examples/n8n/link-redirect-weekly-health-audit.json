@@ -1,0 +1,228 @@
+{
+  "name": "AgentKit — Weekly Broken Link, Redirect & Sitemap Health Audit",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [1],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "d4e5f6a7-0004-4000-8000-000000000001",
+      "name": "Weekly Monday Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "urls-assignment",
+              "name": "urls",
+              "value": "={{ [\"https://example.com\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "crawl-mode-assignment",
+              "name": "crawlMode",
+              "value": "url_list",
+              "type": "string"
+            },
+            {
+              "id": "max-pages-assignment",
+              "name": "maxPages",
+              "value": 25,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d4e5f6a7-0004-4000-8000-000000000002",
+      "name": "Audit Targets",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/multicoloured_molasses~link-redirect-auditor/run-sync-get-dataset-items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer <YOUR_APIFY_TOKEN>"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"urls\": {{ JSON.stringify($json.urls) }},\n  \"crawlMode\": {{ JSON.stringify($json.crawlMode || 'url_list') }},\n  \"maxPages\": {{ $json.maxPages ?? 25 }},\n  \"maxRedirects\": 10,\n  \"checkOutboundLinks\": true,\n  \"maxLinksPerPage\": 50,\n  \"includeExternalLinks\": true,\n  \"extractStructuredData\": true,\n  \"redactPii\": true,\n  \"checkRobotsTxt\": true,\n  \"timeoutSeconds\": 15,\n  \"maxDownloadMb\": 5,\n  \"concurrency\": 5,\n  \"includeSummary\": true\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "d4e5f6a7-0004-4000-8000-000000000003",
+      "name": "Run Link & Redirect Auditor (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "status-not-ok",
+              "leftValue": "={{ $json.status ?? 'error' }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            },
+            {
+              "id": "has-broken-outbound-links",
+              "leftValue": "={{ $json.broken_links_count ?? 0 }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            },
+            {
+              "id": "has-redirect-loop",
+              "leftValue": "={{ $json.has_redirect_loop ?? false }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "has-https-downgrade",
+              "leftValue": "={{ $json.https_downgrade ?? false }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "low-health-score",
+              "leftValue": "={{ $json.health_score ?? 0 }}",
+              "rightValue": 80,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "d4e5f6a7-0004-4000-8000-000000000004",
+      "name": "Has Broken Pages, Loops or Downgrades?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [980, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(({ json }) => ({\n  json: {\n    url: json.url,\n    final_url: json.final_url,\n    status: json.status,\n    status_code: json.status_code,\n    health_score: json.health_score,\n    redirect_count: json.redirect_count,\n    has_redirect_loop: json.has_redirect_loop,\n    too_many_redirects: json.too_many_redirects,\n    https_downgrade: json.https_downgrade,\n    links_checked_count: json.links_checked_count,\n    broken_links_count: json.broken_links_count,\n    canonical_matches_final_url: json.canonical_matches_final_url,\n    is_noindex: json.is_noindex,\n    json_ld_invalid_count: json.structured_data?.json_ld_invalid_count ?? 0,\n    issues: json.issues || [],\n    audited_at: json.audited_at,\n    summary_line: `[${json.status || 'error'}] ${json.url} -> ${json.final_url || 'N/A'} | score ${json.health_score}/100 | broken outbound: ${json.broken_links_count ?? 0} | loop: ${Boolean(json.has_redirect_loop)} | downgrade: ${Boolean(json.https_downgrade)} | issues: ${(json.issues || []).join(', ') || 'none'}`\n  }\n}));"
+      },
+      "id": "d4e5f6a7-0004-4000-8000-000000000005",
+      "name": "Format Link Health Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1240, 240]
+    },
+    {
+      "parameters": {
+        "content": "## Setup Notes — Link & Redirect Auditor\n1. Replace `<YOUR_APIFY_TOKEN>` in **Run Link & Redirect Auditor (Apify)** or switch Authentication to an n8n Header Auth credential.\n2. Edit `urls` and switch `crawlMode` to `\"sitemap\"` (for `/sitemap.xml`) or `\"same_domain_bfs\"` in **Audit Targets**.\n3. Connect **Format Link Health Alert** to Slack, Microsoft Teams, Email, or Jira.\n\nActor Store Page: https://apify.com/multicoloured_molasses/link-redirect-auditor",
+        "height": 230,
+        "width": 420
+      },
+      "id": "d4e5f6a7-0004-4000-8000-000000000006",
+      "name": "Setup Instructions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [220, 40]
+    }
+  ],
+  "connections": {
+    "Weekly Monday Trigger": {
+      "main": [
+        [
+          {
+            "node": "Audit Targets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Targets": {
+      "main": [
+        [
+          {
+            "node": "Run Link & Redirect Auditor (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Link & Redirect Auditor (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Has Broken Pages, Loops or Downgrades?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Broken Pages, Loops or Downgrades?": {
+      "main": [
+        [
+          {
+            "node": "Format Link Health Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

@@ -11,6 +11,7 @@ const ACTOR_SLUGS = {
   "site-signal": "multicoloured_molasses~site-signal-auditor",
   "feed-delta": "multicoloured_molasses~feed-delta-monitor",
   "doc-to-rag": "multicoloured_molasses~doc-to-rag-markdown",
+  "link-audit": "multicoloured_molasses~link-redirect-auditor",
 };
 
 const DEFAULT_URLS = {
@@ -19,7 +20,10 @@ const DEFAULT_URLS = {
   "doc-to-rag": [
     "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
   ],
+  "link-audit": ["https://example.com"],
 };
+
+const CRAWL_MODES = new Set(["url_list", "sitemap", "same_domain_bfs"]);
 
 function printUsage() {
   console.log(`Usage: node examples/node/run_actors.mjs --actor <name> [options]
@@ -28,19 +32,24 @@ Actors:
   site-signal   Website Tech Stack, SSL, Security & AI-Readiness Auditor
   feed-delta    RSS, Atom, JSON Feed & Sitemap Delta Monitor
   doc-to-rag    PDF, DOCX, XLSX & PPTX to AI Markdown, Tables & RAG Chunks
+  link-audit    Broken Link, Redirect Chain, Sitemap & Schema Auditor
 
 Options:
-  --actor <name>           Required Actor preset
-  --url <url>              Target public HTTP/HTTPS URL (repeatable)
-  --inline-file <path>     Local document path to Base64-encode for doc-to-rag (repeatable)
-  --monitor-id <id>        Monitor state ID for feed-delta (default: agentkit-cli)
-  --extract-full-content   Fetch full article Markdown in feed-delta
-  --chunk-max-tokens <n>   Override chunkMaxTokens for feed-delta or doc-to-rag
-  --timeout <seconds>      HTTP request timeout in seconds (default: 120)
-  -h, --help               Show this help message
+  --actor <name>                Required Actor preset
+  --url <url>                   Target public HTTP/HTTPS URL (repeatable)
+  --inline-file <path>          Local document path to Base64-encode for doc-to-rag (repeatable)
+  --monitor-id <id>             Monitor state ID for feed-delta (default: agentkit-cli)
+  --extract-full-content        Fetch full article Markdown in feed-delta
+  --chunk-max-tokens <n>        Override chunkMaxTokens for feed-delta or doc-to-rag
+  --crawl-mode <mode>           Crawl mode for link-audit: url_list|sitemap|same_domain_bfs (default: url_list)
+  --max-pages <n>               Max pages to audit for link-audit (default: 25)
+  --max-links-per-page <n>      Max outbound links checked per page for link-audit (default: 50)
+  --max-total-charge-usd <usd>  Optional USD budget cap for link-audit
+  --timeout <seconds>           HTTP request timeout in seconds (default: 120)
+  -h, --help                    Show this help message
 
 Environment:
-  APIFY_TOKEN              Required Apify API token
+  APIFY_TOKEN                   Required Apify API token
 `);
 }
 
@@ -89,6 +98,52 @@ function buildPayload(actor, values) {
     };
   }
 
+  if (actor === "link-audit") {
+    const crawlMode = values["crawl-mode"] || "url_list";
+    if (!CRAWL_MODES.has(crawlMode)) {
+      throw new Error(
+        "--crawl-mode must be one of: url_list, sitemap, same_domain_bfs."
+      );
+    }
+
+    const maxPages = Number.parseInt(values["max-pages"], 10);
+    if (Number.isNaN(maxPages) || maxPages <= 0) {
+      throw new Error("--max-pages must be a positive integer.");
+    }
+
+    const maxLinksPerPage = Number.parseInt(values["max-links-per-page"], 10);
+    if (Number.isNaN(maxLinksPerPage) || maxLinksPerPage < 0) {
+      throw new Error("--max-links-per-page must be a non-negative integer.");
+    }
+
+    const payload = {
+      urls,
+      crawlMode,
+      maxPages,
+      maxRedirects: 10,
+      checkOutboundLinks: true,
+      maxLinksPerPage,
+      includeExternalLinks: true,
+      extractStructuredData: true,
+      redactPii: true,
+      checkRobotsTxt: true,
+      timeoutSeconds: 15,
+      maxDownloadMb: 5,
+      concurrency: 5,
+      includeSummary: true,
+    };
+
+    if (values["max-total-charge-usd"] !== undefined) {
+      const budget = Number.parseFloat(values["max-total-charge-usd"]);
+      if (Number.isNaN(budget) || budget < 0) {
+        throw new Error("--max-total-charge-usd must be a non-negative number.");
+      }
+      payload.maxTotalChargeUsd = budget;
+    }
+
+    return payload;
+  }
+
   const inlineFiles = (values["inline-file"] || []).map((filePath) => {
     const contentBase64 = readFileSync(filePath).toString("base64");
     return {
@@ -118,6 +173,10 @@ async function main() {
       "monitor-id": { type: "string", default: "agentkit-cli" },
       "extract-full-content": { type: "boolean", default: false },
       "chunk-max-tokens": { type: "string" },
+      "crawl-mode": { type: "string", default: "url_list" },
+      "max-pages": { type: "string", default: "25" },
+      "max-links-per-page": { type: "string", default: "50" },
+      "max-total-charge-usd": { type: "string" },
       timeout: { type: "string", default: "120" },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -131,7 +190,7 @@ async function main() {
   const actor = values.actor;
   if (!actor || !(actor in ACTOR_SLUGS)) {
     console.error(
-      "Error: --actor must be one of: site-signal, feed-delta, doc-to-rag."
+      "Error: --actor must be one of: site-signal, feed-delta, doc-to-rag, or link-audit."
     );
     return 1;
   }
