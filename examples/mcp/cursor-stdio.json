@@ -6,7 +6,7 @@
         "-y",
         "@apify/actors-mcp-server",
         "--tools",
-        "multicoloured_molasses/site-signal-auditor,multicoloured_molasses/feed-delta-monitor,multicoloured_molasses/doc-to-rag-markdown,multicoloured_molasses/link-redirect-auditor"
+        "multicoloured_molasses/site-signal-auditor,multicoloured_molasses/feed-delta-monitor,multicoloured_molasses/doc-to-rag-markdown,multicoloured_molasses/link-redirect-auditor,multicoloured_molasses/ats-jobs-scraper"
       ],
       "env": {
         "APIFY_API_KEY": "<YOUR_APIFY_TOKEN>"

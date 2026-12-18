@@ -1,0 +1,215 @@
+{
+  "name": "AgentKit — Daily ATS Jobs Incremental Delta Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "e5f6a7b8-0005-4000-8000-000000000001",
+      "name": "Daily Morning Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "boards-assignment",
+              "name": "boards",
+              "value": "={{ [\"greenhouse:stripe\", \"ashby:linear\", \"lever:palantir\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "use-catalog-assignment",
+              "name": "useCatalog",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "keywords-assignment",
+              "name": "keywords",
+              "value": "={{ [\"engineer\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "remote-only-assignment",
+              "name": "remoteOnly",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "min-salary-assignment",
+              "name": "minSalaryUsd",
+              "value": 0,
+              "type": "number"
+            },
+            {
+              "id": "state-store-assignment",
+              "name": "stateStoreName",
+              "value": "ats-jobs-delta-state",
+              "type": "string"
+            },
+            {
+              "id": "max-jobs-assignment",
+              "name": "maxJobs",
+              "value": 25,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e5f6a7b8-0005-4000-8000-000000000002",
+      "name": "Search & Delta Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/multicoloured_molasses~ats-jobs-scraper/run-sync-get-dataset-items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer <YOUR_APIFY_TOKEN>"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"boards\": {{ JSON.stringify($json.boards) }},\n  \"useCatalog\": {{ Boolean($json.useCatalog) }},\n  \"keywords\": {{ JSON.stringify($json.keywords) }},\n  \"remoteOnly\": {{ Boolean($json.remoteOnly) }},\n  \"minSalaryUsd\": {{ $json.minSalaryUsd ?? 0 }},\n  \"includeDescription\": true,\n  \"redactPii\": true,\n  \"onlyNewJobs\": true,\n  \"stateStoreName\": {{ JSON.stringify($json.stateStoreName || 'ats-jobs-delta-state') }},\n  \"maxJobs\": {{ $json.maxJobs ?? 25 }},\n  \"maxBoards\": 10,\n  \"concurrency\": 5,\n  \"requestTimeoutSec\": 20,\n  \"maxTotalChargeUsd\": 0.25\n}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "e5f6a7b8-0005-4000-8000-000000000003",
+      "name": "Run ATS Jobs Scraper (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-job-uid",
+              "leftValue": "={{ $json.job_uid ?? '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e5f6a7b8-0005-4000-8000-000000000004",
+      "name": "Has New Matched Jobs?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [980, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(({ json }) => ({\n  json: {\n    job_uid: json.job_uid,\n    ats: json.ats,\n    company_name: json.company_name,\n    title: json.title,\n    department: json.department,\n    location: json.location,\n    workplace_type: json.workplace_type,\n    is_remote: json.is_remote,\n    employment_type: json.employment_type,\n    seniority: json.seniority,\n    salary_usd_annual_est: json.salary_usd_annual_est,\n    salary_raw: json.salary_raw,\n    skills: json.skills || [],\n    job_url: json.job_url,\n    apply_url: json.apply_url,\n    posted_at: json.posted_at,\n    scraped_at: json.scraped_at,\n    pii_redacted: json.pii_redacted,\n    summary_line: `[${json.ats}] ${json.company_name} — ${json.title} (${json.workplace_type || 'unknown'}${json.salary_usd_annual_est ? `, ~$${json.salary_usd_annual_est}/yr` : ''}) -> ${json.job_url}`\n  }\n}));"
+      },
+      "id": "e5f6a7b8-0005-4000-8000-000000000005",
+      "name": "Format New Job Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1240, 240]
+    },
+    {
+      "parameters": {
+        "content": "## Setup Notes — ATS Jobs Scraper\n1. Replace `<YOUR_APIFY_TOKEN>` in **Run ATS Jobs Scraper (Apify)** or switch Authentication to an n8n Header Auth credential.\n2. Edit `boards`, set `useCatalog: true` (for the 59-board verified catalog), or tune `keywords`, `remoteOnly`, and `minSalaryUsd` in **Search & Delta Config**.\n3. Keep `stateStoreName` consistent across runs so `onlyNewJobs: true` skips previously seen postings at `$0.00`.\n4. Connect **Format New Job Digest** to Slack, Notion, Airtable, or your ATS/CRM.\n\nActor Store Page: https://apify.com/multicoloured_molasses/ats-jobs-scraper",
+        "height": 250,
+        "width": 440
+      },
+      "id": "e5f6a7b8-0005-4000-8000-000000000006",
+      "name": "Setup Instructions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [220, 40]
+    }
+  ],
+  "connections": {
+    "Daily Morning Trigger": {
+      "main": [
+        [
+          {
+            "node": "Search & Delta Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search & Delta Config": {
+      "main": [
+        [
+          {
+            "node": "Run ATS Jobs Scraper (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run ATS Jobs Scraper (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Has New Matched Jobs?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has New Matched Jobs?": {
+      "main": [
+        [
+          {
+            "node": "Format New Job Digest",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

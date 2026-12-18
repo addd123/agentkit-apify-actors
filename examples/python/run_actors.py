@@ -18,6 +18,7 @@ ACTOR_SLUGS: dict[str, str] = {
     "feed-delta": "multicoloured_molasses~feed-delta-monitor",
     "doc-to-rag": "multicoloured_molasses~doc-to-rag-markdown",
     "link-audit": "multicoloured_molasses~link-redirect-auditor",
+    "ats-jobs-scraper": "multicoloured_molasses~ats-jobs-scraper",
 }
 
 DEFAULT_URLS: dict[str, list[str]] = {
@@ -29,9 +30,57 @@ DEFAULT_URLS: dict[str, list[str]] = {
     "link-audit": ["https://example.com"],
 }
 
+DEFAULT_ATS_BOARDS: list[str] = [
+    "greenhouse:stripe",
+    "ashby:linear",
+    "lever:palantir",
+]
+
 
 def build_payload(args: argparse.Namespace) -> dict[str, Any]:
     """Build the Actor input JSON payload from CLI arguments."""
+    if args.actor == "ats-jobs-scraper":
+        boards = (
+            list(args.board)
+            if args.board
+            else (
+                []
+                if (args.company_domain or args.use_catalog)
+                else list(DEFAULT_ATS_BOARDS)
+            )
+        )
+        return {
+            "boards": boards,
+            "companyDomains": list(args.company_domain or []),
+            "useCatalog": bool(args.use_catalog),
+            "atsPlatforms": [
+                "greenhouse",
+                "ashby",
+                "lever",
+                "smartrecruiters",
+                "workday",
+            ],
+            "keywords": list(args.keyword or []),
+            "excludeKeywords": [],
+            "locations": list(args.location or []),
+            "remoteOnly": bool(args.remote_only),
+            "minSalaryUsd": args.min_salary_usd,
+            "postedWithinDays": 0,
+            "includeDescription": True,
+            "redactPii": True,
+            "onlyNewJobs": bool(args.only_new_jobs),
+            "stateStoreName": args.state_store_name,
+            "maxJobs": args.max_jobs,
+            "maxBoards": args.max_boards,
+            "concurrency": 5,
+            "requestTimeoutSec": 20,
+            "maxTotalChargeUsd": (
+                args.max_total_charge_usd
+                if args.max_total_charge_usd is not None
+                else 0
+            ),
+        }
+
     urls = args.url if args.url else ([] if args.inline_file else DEFAULT_URLS[args.actor])
 
     if args.actor == "site-signal":
@@ -125,7 +174,7 @@ def run_actor_sync(
         return json.loads(response.read().decode("utf-8"))
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse CLI arguments."""
     parser = argparse.ArgumentParser(
         description="Run an AgentKit Apify Actor via the Apify v2 REST API."
@@ -134,12 +183,70 @@ def parse_args() -> argparse.Namespace:
         "--actor",
         required=True,
         choices=sorted(ACTOR_SLUGS.keys()),
-        help="Target Actor preset: site-signal, feed-delta, doc-to-rag, or link-audit.",
+        help="Target Actor preset: site-signal, feed-delta, doc-to-rag, link-audit, or ats-jobs-scraper.",
     )
     parser.add_argument(
         "--url",
         action="append",
-        help="Public HTTP/HTTPS target URL (repeatable).",
+        help="Public HTTP/HTTPS target URL (repeatable; not used for ats-jobs-scraper).",
+    )
+    parser.add_argument(
+        "--board",
+        action="append",
+        help="ATS board shorthand or URL for ats-jobs-scraper (repeatable, e.g. greenhouse:stripe).",
+    )
+    parser.add_argument(
+        "--company-domain",
+        action="append",
+        help="Company domain or career URL for ats-jobs-scraper auto-discovery (repeatable).",
+    )
+    parser.add_argument(
+        "--use-catalog",
+        action="store_true",
+        help="Search built-in 59-board verified catalog in ats-jobs-scraper.",
+    )
+    parser.add_argument(
+        "--keyword",
+        action="append",
+        help="Include keyword filter for ats-jobs-scraper (repeatable).",
+    )
+    parser.add_argument(
+        "--location",
+        action="append",
+        help="Location substring filter for ats-jobs-scraper (repeatable).",
+    )
+    parser.add_argument(
+        "--remote-only",
+        action="store_true",
+        help="Filter to remote jobs only in ats-jobs-scraper.",
+    )
+    parser.add_argument(
+        "--min-salary-usd",
+        type=int,
+        default=0,
+        help="Minimum annual USD salary estimate for ats-jobs-scraper (default: 0).",
+    )
+    parser.add_argument(
+        "--only-new-jobs",
+        action="store_true",
+        help="Enable incremental delta mode via Named KVS in ats-jobs-scraper.",
+    )
+    parser.add_argument(
+        "--state-store-name",
+        default="ats-jobs-delta-state",
+        help="Named KVS store for ats-jobs-scraper delta state (default: ats-jobs-delta-state).",
+    )
+    parser.add_argument(
+        "--max-jobs",
+        type=int,
+        default=25,
+        help="Max matched jobs to output for ats-jobs-scraper (default: 25).",
+    )
+    parser.add_argument(
+        "--max-boards",
+        type=int,
+        default=10,
+        help="Max ATS boards to query for ats-jobs-scraper (default: 10).",
     )
     parser.add_argument(
         "--inline-file",
@@ -184,7 +291,7 @@ def parse_args() -> argparse.Namespace:
         "--max-total-charge-usd",
         type=float,
         default=None,
-        help="Optional USD budget cap for link-audit (e.g. 0.5).",
+        help="Optional USD budget cap for link-audit or ats-jobs-scraper (e.g. 0.5).",
     )
     parser.add_argument(
         "--timeout",
@@ -192,7 +299,7 @@ def parse_args() -> argparse.Namespace:
         default=120,
         help="HTTP request timeout in seconds (default: 120).",
     )
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
 def main() -> int:
@@ -214,6 +321,13 @@ def main() -> int:
     if args.inline_file and args.actor != "doc-to-rag":
         print(
             "Error: --inline-file is supported only with --actor doc-to-rag.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if args.url and args.actor == "ats-jobs-scraper":
+        print(
+            "Error: --url is not used with --actor ats-jobs-scraper; use --board or --company-domain.",
             file=sys.stderr,
         )
         return 1

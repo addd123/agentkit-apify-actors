@@ -104,8 +104,28 @@ case "${TARGET}" in
       }'
     ;;
 
+  ats-jobs-scraper)
+    curl --fail --silent --show-error \
+      -X POST "https://api.apify.com/v2/acts/multicoloured_molasses~ats-jobs-scraper/run-sync-get-dataset-items" \
+      -H "Authorization: Bearer ${APIFY_TOKEN}" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "boards": ["greenhouse:stripe", "ashby:linear", "lever:palantir"],
+        "useCatalog": false,
+        "remoteOnly": false,
+        "includeDescription": true,
+        "redactPii": true,
+        "onlyNewJobs": false,
+        "stateStoreName": "ats-jobs-delta-state",
+        "maxJobs": 25,
+        "maxBoards": 10,
+        "concurrency": 5,
+        "requestTimeoutSec": 20
+      }'
+    ;;
+
   *)
-    echo "Usage: $0 {site-signal|feed-delta|doc-to-rag|doc-inline|link-audit}" >&2
+    echo "Usage: $0 {site-signal|feed-delta|doc-to-rag|doc-inline|link-audit|ats-jobs-scraper}" >&2
     exit 1
     ;;
 esac
